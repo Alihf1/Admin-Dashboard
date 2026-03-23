@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+
+<html lang="ar" dir="rtl">
+<head>
+    
+    <meta charset="UTF-8">
+    <title>لوحة تحكم المدير السرية</title>
+    <style>
+        
+        body { background: #1a1a1a; color: white; font-family: sans-serif; padding: 20px; }
+        .container { max-width: 800px; margin: 0 auto; background: #2a2a2a; padding: 20px; border-radius: 10px; box-shadow: 0 0 20px rgba(0,255,255,0.2); }
+        h1 { color: #0ff; text-align: center; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { border: 1px solid #444; padding: 10px; text-align: center; }
+        th { background: #333; color: #0ff; }
+        button { cursor: pointer; padding: 5px 10px; border-radius: 5px; border: none; }
+        .add-btn { background: #28a745; color: white; }
+        .sub-btn { background: #ffc107; color: black; }
+        .del-btn { background: #dc3545; color: white; }
+        input { padding: 5px; border-radius: 5px; border: 1px solid #444; background: #333; color: white; width: 60px; }
+        .global-controls { margin-bottom: 20px; border-bottom: 2px solid #444; padding-bottom: 10px; }
+        
+    </style>
+</head>
+<body>
+    <div id="confirmModal" style="position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); z-index:20000; display:none; align-items:center; justify-content:center;">
+    <div style="background:#2a2a2a; padding:20px; border-radius:10px; border:1px solid #0ff; text-align:center; width:80%; max-width:400px;">
+        <p id="confirmMessage" style="color:white; font-size:18px; margin-bottom:20px;"></p>
+        <button id="confirmYes" style="background:#28a745; color:white; padding:10px 20px; border:none; border-radius:5px; margin:5px; cursor:pointer;">نعم، متأكد</button>
+        <button id="confirmNo" style="background:#dc3545; color:white; padding:10px 20px; border:none; border-radius:5px; margin:5px; cursor:pointer;">إلغاء</button>
+    </div>
+</div>
+    <div id="toast" style="position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:rgba(0,255,255,0.9); color:black; padding:10px 20px; border-radius:5px; display:none; z-index:10000; font-weight:bold;"></div>
+    <div id="loginOverlay" style="position:fixed; top:0; left:0; width:100%; height:100%; background:black; z-index:9999; display:flex; flex-direction:column; align-items:center; justify-content:center;">
+    <h2 style="color:#0ff;">دخول الإدارة</h2>
+    <input type="password" id="adminPass" placeholder="كلمة المرور" style="padding:10px; margin-bottom:10px;">
+    <button onclick="checkAdminPass()" style="padding:10px 20px; background:#0ff; border:none; cursor:pointer;">دخول</button>
+</div>
+
+<div class="container" id="adminPanel" style="display:none;">
+    <h1>لوحة التحكم الاحترافية 🛠️</h1>
+    
+    <div class="global-controls">
+        <h3>تحكم جماعي:</h3>
+        <button class="add-btn" onclick="adjustAllPoints(100)">زيادة 100 لكل اللاعبين</button>
+        <button class="del-btn" onclick="resetAllPoints()">تصفير نقاط الجميع</button>
+            <h3>التحكم بالمحددين:</h3>
+    <input type="number" id="bulkPoints" value="100" style="width: 80px; padding: 8px;">
+    <button class="add-btn" onclick="applyToSelected('add')">إضافة للمحددين</button>
+    <button class="sub-btn" onclick="applyToSelected('sub')">خصم من المحددين</button>
+    <button class="del-btn" onclick="applyToSelected('reset')">تصفير المحددين</button>
+    </div>
+
+
+
+    <table>
+        <thead>
+            <tr>
+                <th>المركز</th>
+                <th>اللاعب</th>
+                <th>النقاط الحالية</th>
+                <th>تعديل النقاط</th>
+                <th>إجراءات</th>
+            </tr>
+        </thead>
+        <tbody id="playersTable">
+            </tbody>
+    </table>
+</div>
+
+<script>
+    // دالة بديلة لـ confirm لا تظهر شعارات المتصفح
+function customConfirm(message, onConfirm) {
+    const modal = document.getElementById('confirmModal');
+    const msg = document.getElementById('confirmMessage');
+    const yesBtn = document.getElementById('confirmYes');
+    const noBtn = document.getElementById('confirmNo');
+
+    msg.textContent = message;
+    modal.style.display = 'flex';
+
+    yesBtn.onclick = function() {
+        modal.style.display = 'none';
+        onConfirm(); // تنفيذ الإجراء إذا وافق المستخدم
+    };
+
+    noBtn.onclick = function() {
+        modal.style.display = 'none';
+    };
+}
+
+    function showStatus(message) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.style.display = 'block';
+    setTimeout(() => {
+        toast.style.display = 'none';
+    }, 2000); // تختفي تلقائياً بعد ثانيتين
+}
+    const DATABASE_URL = "https://mygames-6db39-default-rtdb.firebaseio.com/"; // نفس الرابط في ملف 1.js
+
+function checkAdminPass() {
+    const pass = document.getElementById('adminPass').value;
+    if (pass === "1234") {
+        document.getElementById('loginOverlay').style.display = 'none';
+        document.getElementById('adminPanel').style.display = 'block';
+        loadPlayers();
+    } else {
+        alershowStatust("كلمة مرور خاطئة");
+    }
+}
+
+    async function loadPlayers() {
+        
+        
+        const response = await fetch(`${DATABASE_URL}/players.json`);
+        const data = await response.json();
+        const tableBody = document.getElementById('playersTable');
+        tableBody.innerHTML = "";
+
+        if (!data) return;
+
+        // تحويل البيانات لمصفوفة لترتيبها
+        let playersArr = Object.keys(data).map(name => {
+            // حساب مجموع النقاط من جميع ألعابه
+            let total = 0;
+            if (data[name].games) {
+                total = Object.values(data[name].games).reduce((a, b) => Number(a) + Number(b), 0);
+            }
+            return { name, total };
+        });
+
+        // ترتيب حسب النقاط (الأعلى أولاً)
+        playersArr.sort((a, b) => b.total - a.total);
+
+        playersArr.forEach((player, index) => {
+            
+            // داخل دالة loadPlayers وعند إنشاء سطر الجدول (tr) أضف هذا العمود في البداية:
+            tableBody.innerHTML += `
+                <tr>
+                    <td><input type="checkbox" class="player-checkbox" value="${player.name}"></td>
+        <td>${index + 1}</td>
+        <td>${player.name}</td>
+        <td>${player.total}</td>
+     
+
+                    <td>
+                        <input type="number" id="val_${player.name}" value="10">
+                        <button class="add-btn" onclick="updatePoints('${player.name}', 'add')">+</button>
+                        <button class="sub-btn" onclick="updatePoints('${player.name}', 'sub')">-</button>
+                    </td>
+                    <td>
+                        <button class="del-btn" onclick="deletePlayer('${player.name}')">حذف نهائي</button>
+                    </td>
+                    
+                </tr>
+            `;
+        });
+    }
+
+    async function updatePoints(name, type) {
+        const val = Number(document.getElementById(`val_${name}`).value);
+        // هنا نقوم بتعديل النقاط في "game2" (المتاهة) كمثال كما في ملفك
+        const res = await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`);
+        let current = await res.json() || 0;
+        
+        let newScore = type === 'add' ? current + val : current - val;
+        
+        await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`, {
+            method: 'PUT',
+            body: JSON.stringify(newScore)
+        });
+        loadPlayers(); // تحديث الجدول
+    }
+
+async function deletePlayer(name) {
+    // استخدام النافذة المخصصة بدلاً من confirm
+    customConfirm(`⚠️ هل أنت متأكد من حذف اللاعب (${name}) نهائياً؟`, async () => {
+        showStatus(`جاري حذف ${name}... ⏳`);
+        
+        try {
+            // إرسال أمر الحذف لقاعدة البيانات
+            const response = await fetch(`${DATABASE_URL}/players/${name}.json`, { 
+                method: 'DELETE' 
+            });
+
+            if (response.ok) {
+                showStatus("تم حذف اللاعب بنجاح! ✅");
+                await loadPlayers(); // إعادة تحميل الجدول لإخفاء اللاعب المحذوف
+            } else {
+                showStatus("فشل الحذف.. حاول مرة أخرى");
+            }
+        } catch (e) {
+            console.error("خطأ أثناء الحذف:", e);
+            showStatus("حدث خطأ في الاتصال بالسيرفر ❌");
+        }
+    });
+}
+
+// دالة لزيادة 100 نقطة لجميع اللاعبين
+// دالة الإضافة الجماعية المصلحة
+async function adjustAllPoints(val) {
+    // نستخدم الواجهة المخصصة التي صنعناها بدلاً من confirm
+    customConfirm(`هل أنت متأكد من إضافة ${val} نقطة لجميع اللاعبين؟`, async () => {
+        showStatus("جاري التحديث... يرجى الانتظار ⏳");
+
+        try {
+            // 1. جلب قائمة اللاعبين
+            const response = await fetch(`${DATABASE_URL}/players.json`);
+            const allPlayers = await response.json();
+            if (!allPlayers) {
+                showStatus("لا يوجد لاعبين لتحديثهم!");
+                return;
+            }
+
+            const playerNames = Object.keys(allPlayers);
+            
+            // 2. استخدام Promise.all لضمان تنفيذ جميع العمليات وانتظارها
+            await Promise.all(playerNames.map(async (name) => {
+                const res = await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`);
+                let current = await res.json() || 0;
+                
+                // تحديث القيمة
+                await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`, {
+                    method: 'PUT',
+                    body: JSON.stringify(Number(current) + Number(val))
+                });
+            }));
+
+            // 3. تحديث الجدول فوراً بعد انتهاء كل العمليات
+            showStatus("تمت إضافة النقاط للجميع بنجاح! ✅");
+            await loadPlayers(); 
+
+        } catch (e) {
+            console.error(e);
+            showStatus("حدث خطأ أثناء التحديث ❌");
+        }
+    });
+}
+
+// دالة التصفير الجماعي المصلحة
+async function resetAllPoints() {
+    customConfirm("⚠️ هل أنت متأكد من تصفير جميع النقاط؟", async () => {
+        showStatus("جاري تصفير البيانات... ⏳");
+        try {
+            const response = await fetch(`${DATABASE_URL}/players.json`);
+            const allPlayers = await response.json();
+            if (!allPlayers) return;
+
+            const playerNames = Object.keys(allPlayers);
+            
+            await Promise.all(playerNames.map(async (name) => {
+                await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`, {
+                    method: 'PUT',
+                    body: JSON.stringify(0)
+                });
+            }));
+
+            showStatus("تم تصفير جميع النقاط! ✅");
+            await loadPlayers();
+        } catch (e) {
+            showStatus("فشل التصفير ❌");
+        }
+    });
+}
+
+
+
+
+async function resetAllPoints() {
+    customConfirm("⚠️ هل أنت متأكد من تصفير نقاط الجميع؟", async () => {
+        showStatus("جاري تصفير الكل... ⏳");
+        try {
+            const response = await fetch(`${DATABASE_URL}/players.json`);
+            const allPlayers = await response.json();
+            if (!allPlayers) return;
+
+            const playerNames = Object.keys(allPlayers);
+            
+            for (const name of playerNames) {
+                // نصفر المجلد بالكامل لضمان تصفير المجموع
+                await fetch(`${DATABASE_URL}/players/${name}/games.json`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ "game1": 0, "game2": 0 })
+                });
+            }
+
+            showStatus("تم تصفير جميع النقاط! ✅");
+            await loadPlayers();
+        } catch (e) {
+            showStatus("فشل التصفير ❌");
+        }
+    });
+}
+async function applyToSelected(action) {
+    const checkboxes = document.querySelectorAll('.player-checkbox:checked');
+    const selectedPlayers = Array.from(checkboxes).map(cb => cb.value);
+    const pointsValue = Number(document.getElementById('bulkPoints').value);
+
+    if (selectedPlayers.length === 0) {
+        showStatus("⚠️ اختر لاعباً واحداً على الأقل!");
+        return;
+    }
+
+    customConfirm(`تنفيذ (${action}) على ${selectedPlayers.length} لاعب؟`, async () => {
+        showStatus("جاري المعالجة... ⏳");
+        
+        try {
+            // تنفيذ العمليات بشكل متسلسل لضمان الدقة
+            for (const name of selectedPlayers) {
+                const res = await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`);
+                let current = await res.json() || 0;
+                let newScore;
+
+                if (action === 'add') newScore = Number(current) + pointsValue;
+                else if (action === 'sub') newScore = Math.max(0, Number(current) - pointsValue);
+                else if (action === 'reset') newScore = 0;
+
+                await fetch(`${DATABASE_URL}/players/${name}/games/game2.json`, {
+                    method: 'PUT',
+                    body: JSON.stringify(newScore)
+                });
+            }
+            
+            showStatus("تم تحديث المحددين بنجاح! ✅");
+            await loadPlayers(); // إعادة تحميل الجدول لرؤية النتائج
+        } catch (e) {
+            showStatus("حدث خطأ في التحديث ❌");
+        }
+    });
+}
+</script>
+</body>
+</html>
